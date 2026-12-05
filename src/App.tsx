@@ -9,11 +9,15 @@ import {
   Network,
   Plus,
   RotateCcw,
+  Search,
+  ShieldCheck,
   Sun,
   Users,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { BenefitsAssetsView } from './components/BenefitsAssetsView';
+import { CommandPalette } from './components/CommandPalette';
 import { DirectoryView } from './components/DirectoryView';
 import { EmployeeAvatar } from './components/EmployeeAvatar';
 import { EmployeeDrawer } from './components/EmployeeDrawer';
@@ -25,11 +29,15 @@ import { RecruitingView } from './components/RecruitingView';
 import { ReviewsPoliciesView } from './components/ReviewsPoliciesView';
 import { hrApi } from './services/hrApi';
 import type {
+  Announcement,
   CandidateStage,
   Department,
   Employee,
   EmploymentType,
+  ExpenseCategory,
+  ExpenseStatus,
   HRWorkspaceState,
+  HardwareAsset,
   LeaveType,
   ReviewStatus,
 } from './types/hr';
@@ -40,6 +48,7 @@ type NavTab =
   | 'org'
   | 'leave'
   | 'payroll'
+  | 'benefits'
   | 'recruiting'
   | 'reviews';
 
@@ -47,8 +56,9 @@ const TAB_TITLES: Record<NavTab, string> = {
   overview: 'Overview',
   directory: 'People Directory',
   org: 'Org Chart',
-  leave: 'Time Off & Leave',
-  payroll: 'Payroll',
+  leave: 'Time & Attendance',
+  payroll: 'Payroll & Expenses',
+  benefits: 'Benefits & Assets',
   recruiting: 'Recruiting & Onboarding',
   reviews: 'Reviews & Policies',
 };
@@ -64,6 +74,7 @@ export default function App() {
   const [showAddEmployeeModal, setShowAddEmployeeModal] = useState(false);
   const [showLeaveModal, setShowLeaveModal] = useState(false);
   const [showRoleModal, setShowRoleModal] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; kind: 'success' | 'error' } | null>(null);
 
@@ -76,6 +87,17 @@ export default function App() {
     document.documentElement.classList.toggle('dark', darkMode);
     localStorage.setItem('harbor-theme', darkMode ? 'dark' : 'light');
   }, [darkMode]);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const showToast = useCallback((message: string, kind: 'success' | 'error' = 'success') => {
     setToast({ message, kind });
@@ -131,7 +153,6 @@ export default function App() {
       return;
     }
     if (activeTab === 'payroll') {
-      setActiveTab('payroll');
       runMutation(() => hrApi.createNextPayroll(), 'Prepared new upcoming payroll cycle');
       return;
     }
@@ -151,13 +172,16 @@ export default function App() {
     state?.employees.find((e) => e.id === selectedEmployeeId) || null;
   const pendingLeaveCount =
     state?.leaveRequests.filter((r) => r.status === 'Pending').length || 0;
+  const pendingExpCount =
+    state?.expenses.filter((e) => e.status === 'Pending').length || 0;
 
   const navItems: { id: NavTab; label: string; icon: typeof LayoutDashboard; count?: number }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'directory', label: 'Directory', icon: Users, count: state?.employees.length },
     { id: 'org', label: 'Org Chart', icon: Network },
-    { id: 'leave', label: 'Time Off', icon: CalendarOff, count: pendingLeaveCount || undefined },
-    { id: 'payroll', label: 'Payroll', icon: CreditCard },
+    { id: 'leave', label: 'Time & Attendance', icon: CalendarOff, count: pendingLeaveCount || undefined },
+    { id: 'payroll', label: 'Payroll & Expenses', icon: CreditCard, count: pendingExpCount || undefined },
+    { id: 'benefits', label: 'Benefits & Assets', icon: ShieldCheck },
     { id: 'recruiting', label: 'Recruiting', icon: Briefcase },
     { id: 'reviews', label: 'Reviews & Policies', icon: ClipboardCheck },
   ];
@@ -192,7 +216,22 @@ export default function App() {
         </button>
       </div>
 
-      <nav aria-label="Workspace navigation" className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+      {/* Quick Search Trigger */}
+      <div className="px-3 pt-3">
+        <button
+          type="button"
+          onClick={() => setCommandOpen(true)}
+          className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-xs text-slate-500 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700 flex items-center justify-between gap-2 transition-colors"
+        >
+          <span className="flex items-center gap-2">
+            <Search className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Quick search...</span>
+          </span>
+          <kbd className="font-mono text-[10px] text-slate-400 dark:text-slate-500">⌘K</kbd>
+        </button>
+      </div>
+
+      <nav aria-label="Workspace navigation" className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
@@ -291,7 +330,7 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar Contract: Breadcrumbs on left, 1 primary action on right */}
+        {/* Top Bar Contract */}
         <header className="h-16 px-4 sm:px-8 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 sticky top-0 z-30 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -326,7 +365,6 @@ export default function App() {
           </button>
         </header>
 
-        {/* Ephemeral Action Toast */}
         {toast && (
           <div
             role="status"
@@ -380,6 +418,16 @@ export default function App() {
                       id
                     )
                   }
+                  onPostAnnouncement={(payload: {
+                    title: string;
+                    body: string;
+                    category: Announcement['category'];
+                  }) =>
+                    runMutation(
+                      () => hrApi.postAnnouncement(payload),
+                      'Published company announcement'
+                    )
+                  }
                   onNavigate={(tab) => setActiveTab(tab)}
                   busyId={busyId}
                 />
@@ -422,6 +470,8 @@ export default function App() {
                 <LeaveView
                   employees={state.employees}
                   leaveRequests={state.leaveRequests}
+                  timesheets={state.timesheets}
+                  holidays={state.holidays}
                   showRequestModal={showLeaveModal}
                   onCloseRequestModal={() => setShowLeaveModal(false)}
                   onSubmitLeave={(payload: {
@@ -444,6 +494,25 @@ export default function App() {
                       id
                     )
                   }
+                  onSubmitTimesheet={(payload) =>
+                    runMutation(
+                      () => hrApi.submitTimesheet(payload),
+                      'Weekly timesheet submitted'
+                    )
+                  }
+                  onApproveTimesheet={(id) =>
+                    runMutation(
+                      () => hrApi.approveTimesheet(id),
+                      'Approved weekly timesheet',
+                      id
+                    )
+                  }
+                  onAddHoliday={(payload) =>
+                    runMutation(
+                      () => hrApi.addHoliday(payload),
+                      `Added observed holiday: ${payload.name}`
+                    )
+                  }
                   busyId={busyId}
                 />
               )}
@@ -452,6 +521,7 @@ export default function App() {
                 <PayrollView
                   employees={state.employees}
                   payrollRuns={state.payrollRuns}
+                  expenses={state.expenses}
                   onUpdateBonus={(runId, employeeId, bonus) =>
                     runMutation(
                       () => hrApi.updatePayrollBonus(runId, employeeId, bonus),
@@ -468,6 +538,56 @@ export default function App() {
                     runMutation(
                       () => hrApi.createNextPayroll(),
                       'Prepared next semi-monthly payroll draft'
+                    )
+                  }
+                  onSubmitExpense={(payload: {
+                    employeeId: string;
+                    category: ExpenseCategory;
+                    merchant: string;
+                    amount: number;
+                    date: string;
+                    notes: string;
+                  }) =>
+                    runMutation(
+                      () => hrApi.submitExpense(payload),
+                      'Expense reimbursement claim submitted'
+                    )
+                  }
+                  onReviewExpense={(id, status: ExpenseStatus) =>
+                    runMutation(
+                      () => hrApi.reviewExpense(id, status),
+                      `Expense claim marked ${status.toLowerCase()}`
+                    )
+                  }
+                />
+              )}
+
+              {activeTab === 'benefits' && (
+                <BenefitsAssetsView
+                  employees={state.employees}
+                  benefitPlans={state.benefitPlans}
+                  assets={state.assets}
+                  onToggleBenefit={(planId, employeeId) =>
+                    runMutation(
+                      () => hrApi.toggleBenefitEnrollment(planId, employeeId),
+                      'Updated benefit plan enrollment'
+                    )
+                  }
+                  onCreateAsset={(payload: {
+                    name: string;
+                    category: HardwareAsset['category'];
+                    serialNumber: string;
+                    assignedToId: string | null;
+                  }) =>
+                    runMutation(
+                      () => hrApi.createAsset(payload),
+                      `Registered ${payload.name} in IT asset inventory`
+                    )
+                  }
+                  onAssignAsset={(assetId, assignedToId) =>
+                    runMutation(
+                      () => hrApi.assignAsset(assetId, assignedToId),
+                      assignedToId ? 'Assigned equipment to employee' : 'Returned equipment to stock'
                     )
                   }
                 />
@@ -540,6 +660,8 @@ export default function App() {
       <EmployeeDrawer
         employee={selectedEmployee}
         allEmployees={state?.employees || []}
+        benefitPlans={state?.benefitPlans || []}
+        assets={state?.assets || []}
         onClose={() => setSelectedEmployeeId(null)}
         onUpdate={(id, payload: Partial<Employee> & { toggleTaskId?: string }) =>
           runMutation(
@@ -547,6 +669,23 @@ export default function App() {
             payload.toggleTaskId ? 'Updated onboarding checklist' : 'Updated employee profile'
           )
         }
+      />
+
+      {/* Quick Command Search Palette */}
+      <CommandPalette
+        open={commandOpen}
+        state={state}
+        onClose={() => setCommandOpen(false)}
+        onNavigate={(tab) => setActiveTab(tab)}
+        onSelectEmployee={(emp) => setSelectedEmployeeId(emp.id)}
+        onOpenAddEmployee={() => {
+          setActiveTab('directory');
+          setShowAddEmployeeModal(true);
+        }}
+        onOpenRequestLeave={() => {
+          setActiveTab('leave');
+          setShowLeaveModal(true);
+        }}
       />
     </div>
   );

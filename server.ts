@@ -5,12 +5,16 @@ import { createServer as createViteServer } from 'vite';
 import { INITIAL_HR_STATE } from './src/data/hrSeedData.ts';
 import type {
   ActivityItem,
+  Announcement,
   CandidateStage,
   Department,
   Employee,
   EmployeeStatus,
   EmploymentType,
+  ExpenseCategory,
+  ExpenseStatus,
   HRWorkspaceState,
+  HardwareAsset,
   LeaveType,
   PayrollRun,
   ReviewStatus,
@@ -25,18 +29,28 @@ function cloneSeed(): HRWorkspaceState {
 }
 
 function loadState(): HRWorkspaceState {
+  const seed = cloneSeed();
   try {
     if (fs.existsSync(STATE_FILE)) {
       const raw = fs.readFileSync(STATE_FILE, 'utf-8');
-      const parsed = JSON.parse(raw) as HRWorkspaceState;
+      const parsed = JSON.parse(raw) as Partial<HRWorkspaceState>;
       if (parsed && Array.isArray(parsed.employees)) {
-        return parsed;
+        return {
+          ...seed,
+          ...parsed,
+          timesheets: Array.isArray(parsed.timesheets) ? parsed.timesheets : seed.timesheets,
+          holidays: Array.isArray(parsed.holidays) ? parsed.holidays : seed.holidays,
+          expenses: Array.isArray(parsed.expenses) ? parsed.expenses : seed.expenses,
+          benefitPlans: Array.isArray(parsed.benefitPlans) ? parsed.benefitPlans : seed.benefitPlans,
+          assets: Array.isArray(parsed.assets) ? parsed.assets : seed.assets,
+          announcements: Array.isArray(parsed.announcements) ? parsed.announcements : seed.announcements,
+        };
       }
     }
   } catch (err) {
     console.error('Failed to read persisted HR state, falling back to seed:', err);
   }
-  return cloneSeed();
+  return seed;
 }
 
 let state: HRWorkspaceState = loadState();
@@ -64,7 +78,7 @@ function addActivity(
     actor,
     timestamp: new Date().toISOString(),
   });
-  state.activities = state.activities.slice(0, 30);
+  state.activities = state.activities.slice(0, 35);
 }
 
 function recalculatePayrollTotals(run: PayrollRun): void {
@@ -88,7 +102,6 @@ async function startServer(): Promise<void> {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
-  // Health & Workspace State
   app.get('/api/hr/state', (_req, res) => {
     res.json(state);
   });
@@ -188,6 +201,32 @@ async function startServer(): Promise<void> {
     res.json(state);
   });
 
+  // Announcements
+  app.post('/api/hr/announcements', (req, res) => {
+    const body = req.body as {
+      title?: string;
+      body?: string;
+      category?: Announcement['category'];
+    };
+    if (!body.title?.trim() || !body.body?.trim()) {
+      res.status(400).json({ error: 'Announcement title and message are required.' });
+      return;
+    }
+
+    const item: Announcement = {
+      id: `ann-${Date.now()}`,
+      title: body.title.trim(),
+      body: body.body.trim(),
+      author: 'Claire Sato',
+      category: body.category || 'General',
+      postedAt: new Date().toISOString(),
+    };
+    state.announcements.unshift(item);
+    addActivity('directory', `Posted announcement: ${item.title}`, 'Claire Sato');
+    persistState();
+    res.status(201).json(state);
+  });
+
   // Leave Requests
   app.post('/api/hr/leave', (req, res) => {
     const body = req.body as {
@@ -274,6 +313,85 @@ async function startServer(): Promise<void> {
     );
     persistState();
     res.json(state);
+  });
+
+  // Timesheets
+  app.post('/api/hr/timesheets', (req, res) => {
+    const body = req.body as {
+      employeeId?: string;
+      weekLabel?: string;
+      dailyHours?: [number, number, number, number, number];
+    };
+    if (!body.employeeId || !Array.isArray(body.dailyHours) || body.dailyHours.length !== 5) {
+      res.status(400).json({ error: 'Employee and 5 daily hour entries are required.' });
+      return;
+    }
+
+    const emp = state.employees.find((e) => e.id === body.employeeId);
+    if (!emp) {
+      res.status(404).json({ error: 'Employee not found.' });
+      return;
+    }
+
+    const cleaned = body.dailyHours.map((h) => Math.max(0, Math.min(16, Number(h) || 0))) as [
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+    const total = cleaned.reduce((acc, h) => acc + h, 0);
+    const overtimeHours = Math.max(0, Number((total - 40).toFixed(1)));
+
+    const entry = {
+      id: `ts-${Date.now()}`,
+      employeeId: body.employeeId,
+      weekLabel: body.weekLabel?.trim() || 'Dec 7 – Dec 11, 2026',
+      dailyHours: cleaned,
+      overtimeHours,
+      status: 'Submitted' as const,
+      submittedAt: new Date().toISOString(),
+    };
+
+    state.timesheets.unshift(entry);
+    addActivity('leave', `${emp.name} submitted ${total}h timesheet for ${entry.weekLabel}`, emp.name);
+    persistState();
+    res.status(201).json(state);
+  });
+
+  app.post('/api/hr/timesheets/:id/approve', (req, res) => {
+    const { id } = req.params;
+    const entry = state.timesheets.find((t) => t.id === id);
+    if (!entry) {
+      res.status(404).json({ error: 'Timesheet not found.' });
+      return;
+    }
+    entry.status = 'Approved';
+    entry.approvedBy = 'Claire Sato';
+    const emp = state.employees.find((e) => e.id === entry.employeeId);
+    addActivity('leave', `Approved weekly timesheet for ${emp ? emp.name : 'employee'} (${entry.weekLabel})`, 'Claire Sato');
+    persistState();
+    res.json(state);
+  });
+
+  // Holidays
+  app.post('/api/hr/holidays', (req, res) => {
+    const body = req.body as { name?: string; date?: string; region?: string };
+    if (!body.name?.trim() || !body.date) {
+      res.status(400).json({ error: 'Holiday name and date are required.' });
+      return;
+    }
+    state.holidays.push({
+      id: `hol-${Date.now()}`,
+      name: body.name.trim(),
+      date: body.date,
+      region: body.region?.trim() || 'All US & Remote',
+      paid: true,
+    });
+    state.holidays.sort((a, b) => a.date.localeCompare(b.date));
+    addActivity('leave', `Added company holiday: ${body.name.trim()} (${body.date})`, 'Claire Sato');
+    persistState();
+    res.status(201).json(state);
   });
 
   // Payroll
@@ -367,6 +485,145 @@ async function startServer(): Promise<void> {
     addActivity('payroll', `Prepared upcoming payroll draft for ${newRun.periodLabel}`, 'Claire Sato');
     persistState();
     res.status(201).json(state);
+  });
+
+  // Expenses
+  app.post('/api/hr/expenses', (req, res) => {
+    const body = req.body as {
+      employeeId?: string;
+      category?: ExpenseCategory;
+      merchant?: string;
+      amount?: number;
+      date?: string;
+      notes?: string;
+    };
+    if (!body.employeeId || !body.merchant?.trim() || !body.amount) {
+      res.status(400).json({ error: 'Employee, merchant, and amount are required.' });
+      return;
+    }
+
+    const emp = state.employees.find((e) => e.id === body.employeeId);
+    const claim = {
+      id: `exp-${Date.now()}`,
+      employeeId: body.employeeId,
+      category: body.category || 'Travel',
+      merchant: body.merchant.trim(),
+      amount: Math.max(1, Number(body.amount)),
+      date: body.date || new Date().toISOString().slice(0, 10),
+      notes: body.notes?.trim() || 'Business expense reimbursement',
+      status: 'Pending' as const,
+    };
+    state.expenses.unshift(claim);
+    addActivity(
+      'expenses',
+      `${emp ? emp.name : 'Employee'} submitted $${claim.amount.toFixed(2)} expense (${claim.merchant})`,
+      emp ? emp.name : 'Claire Sato'
+    );
+    persistState();
+    res.status(201).json(state);
+  });
+
+  app.post('/api/hr/expenses/:id/review', (req, res) => {
+    const { id } = req.params;
+    const { status } = req.body as { status?: ExpenseStatus };
+    const claim = state.expenses.find((c) => c.id === id);
+    if (!claim) {
+      res.status(404).json({ error: 'Expense claim not found.' });
+      return;
+    }
+    if (!status) {
+      res.status(400).json({ error: 'Target status is required.' });
+      return;
+    }
+    claim.status = status;
+    claim.reviewedBy = 'Claire Sato';
+    const emp = state.employees.find((e) => e.id === claim.employeeId);
+    addActivity(
+      'expenses',
+      `Marked ${emp ? emp.name : 'employee'}'s $${claim.amount.toFixed(2)} claim as ${status}`,
+      'Claire Sato'
+    );
+    persistState();
+    res.json(state);
+  });
+
+  // Benefit Plans
+  app.post('/api/hr/benefits/:planId/toggle', (req, res) => {
+    const { planId } = req.params;
+    const { employeeId } = req.body as { employeeId?: string };
+    const plan = state.benefitPlans.find((p) => p.id === planId);
+    if (!plan || !employeeId) {
+      res.status(404).json({ error: 'Plan or employee not found.' });
+      return;
+    }
+
+    const idx = plan.enrolledEmployeeIds.indexOf(employeeId);
+    const emp = state.employees.find((e) => e.id === employeeId);
+    if (idx >= 0) {
+      plan.enrolledEmployeeIds.splice(idx, 1);
+      addActivity('benefits', `Unenrolled ${emp ? emp.name : employeeId} from ${plan.name}`, 'Claire Sato');
+    } else {
+      plan.enrolledEmployeeIds.push(employeeId);
+      addActivity('benefits', `Enrolled ${emp ? emp.name : employeeId} in ${plan.name}`, 'Claire Sato');
+    }
+    persistState();
+    res.json(state);
+  });
+
+  // Hardware Assets
+  app.post('/api/hr/assets', (req, res) => {
+    const body = req.body as {
+      name?: string;
+      category?: HardwareAsset['category'];
+      serialNumber?: string;
+      assignedToId?: string | null;
+    };
+    if (!body.name?.trim() || !body.serialNumber?.trim()) {
+      res.status(400).json({ error: 'Device name and serial number are required.' });
+      return;
+    }
+    const nextIdx = 1122 + state.assets.length;
+    const assigned = body.assignedToId || null;
+    const asset: HardwareAsset = {
+      id: `ast-${Date.now()}`,
+      assetTag: `NW-IT-${nextIdx}`,
+      name: body.name.trim(),
+      category: body.category || 'Laptop',
+      serialNumber: body.serialNumber.trim().toUpperCase(),
+      assignedToId: assigned,
+      assignedDate: assigned ? new Date().toISOString().slice(0, 10) : undefined,
+      condition: 'Excellent',
+      status: assigned ? 'Assigned' : 'In Stock',
+    };
+    state.assets.unshift(asset);
+    addActivity('benefits', `Registered IT asset ${asset.assetTag} (${asset.name})`, 'Claire Sato');
+    persistState();
+    res.status(201).json(state);
+  });
+
+  app.patch('/api/hr/assets/:id/assign', (req, res) => {
+    const { id } = req.params;
+    const { assignedToId } = req.body as { assignedToId?: string | null };
+    const asset = state.assets.find((a) => a.id === id);
+    if (!asset) {
+      res.status(404).json({ error: 'Asset not found.' });
+      return;
+    }
+
+    if (assignedToId) {
+      asset.assignedToId = assignedToId;
+      asset.assignedDate = new Date().toISOString().slice(0, 10);
+      asset.status = 'Assigned';
+      const emp = state.employees.find((e) => e.id === assignedToId);
+      addActivity('benefits', `Assigned ${asset.assetTag} (${asset.name}) to ${emp ? emp.name : assignedToId}`, 'Claire Sato');
+    } else {
+      asset.assignedToId = null;
+      asset.assignedDate = undefined;
+      asset.status = 'In Stock';
+      addActivity('benefits', `Returned ${asset.assetTag} (${asset.name}) to IT stock`, 'Claire Sato');
+    }
+    persistState();
+    res.json(state);
   });
 
   // Recruiting & Candidates
@@ -537,7 +794,6 @@ async function startServer(): Promise<void> {
     res.json(state);
   });
 
-  // Vite / Static serving
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },

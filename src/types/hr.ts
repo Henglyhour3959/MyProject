@@ -59,6 +59,27 @@ export interface LeaveRequest {
   reviewNote?: string;
 }
 
+export type TimesheetStatus = 'Open' | 'Submitted' | 'Approved';
+
+export interface TimesheetEntry {
+  id: string;
+  employeeId: string;
+  weekLabel: string;
+  dailyHours: [number, number, number, number, number]; // Mon-Fri
+  overtimeHours: number;
+  status: TimesheetStatus;
+  submittedAt?: string;
+  approvedBy?: string;
+}
+
+export interface CompanyHoliday {
+  id: string;
+  name: string;
+  date: string;
+  region: string;
+  paid: boolean;
+}
+
 export type PayrollStatus = 'Draft' | 'Pending Approval' | 'Disbursed';
 
 export interface PayrollLineItem {
@@ -82,6 +103,47 @@ export interface PayrollRun {
   totalNet: number;
   disbursedAt?: string;
   items: PayrollLineItem[];
+}
+
+export type ExpenseCategory = 'Travel' | 'Home Office' | 'Software' | 'Team Meals' | 'Training';
+export type ExpenseStatus = 'Pending' | 'Approved' | 'Reimbursed' | 'Declined';
+
+export interface ExpenseClaim {
+  id: string;
+  employeeId: string;
+  category: ExpenseCategory;
+  merchant: string;
+  amount: number;
+  date: string;
+  notes: string;
+  status: ExpenseStatus;
+  reviewedBy?: string;
+}
+
+export interface BenefitPlan {
+  id: string;
+  name: string;
+  category: 'Medical' | 'Dental' | 'Vision' | 'Retirement' | 'Wellness';
+  carrier: string;
+  employerContributionMonthly: number;
+  employeeCostMonthly: number;
+  description: string;
+  enrolledEmployeeIds: string[];
+}
+
+export type AssetCondition = 'Excellent' | 'Good' | 'Needs Service';
+export type AssetStatus = 'Assigned' | 'In Stock' | 'Retired';
+
+export interface HardwareAsset {
+  id: string;
+  assetTag: string;
+  name: string;
+  category: 'Laptop' | 'Monitor' | 'Security Key' | 'Mobile';
+  serialNumber: string;
+  assignedToId: string | null;
+  assignedDate?: string;
+  condition: AssetCondition;
+  status: AssetStatus;
 }
 
 export type CandidateStage = 'Applied' | 'Screening' | 'Panel Interview' | 'Offer' | 'Hired';
@@ -135,9 +197,18 @@ export interface HRPolicy {
   acknowledgedByIds: string[];
 }
 
+export interface Announcement {
+  id: string;
+  title: string;
+  body: string;
+  author: string;
+  category: 'Policy' | 'Milestone' | 'Payroll' | 'General';
+  postedAt: string;
+}
+
 export interface ActivityItem {
   id: string;
-  category: 'directory' | 'leave' | 'payroll' | 'recruiting' | 'review';
+  category: 'directory' | 'leave' | 'payroll' | 'recruiting' | 'review' | 'benefits' | 'expenses';
   summary: string;
   actor: string;
   timestamp: string;
@@ -148,10 +219,16 @@ export interface HRWorkspaceState {
   currentUserId: string;
   employees: Employee[];
   leaveRequests: LeaveRequest[];
+  timesheets: TimesheetEntry[];
+  holidays: CompanyHoliday[];
   payrollRuns: PayrollRun[];
+  expenses: ExpenseClaim[];
+  benefitPlans: BenefitPlan[];
+  assets: HardwareAsset[];
   requisitions: JobRequisition[];
   candidates: Candidate[];
   reviews: PerformanceReview[];
   policies: HRPolicy[];
+  announcements: Announcement[];
   activities: ActivityItem[];
 }

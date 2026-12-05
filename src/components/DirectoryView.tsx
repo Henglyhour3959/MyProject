@@ -1,6 +1,6 @@
-import { LayoutGrid, List, Search, X } from 'lucide-react';
+import { Download, LayoutGrid, List, Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type { Department, Employee, EmploymentType } from '../types/hr';
+import type { Department, Employee, EmployeeStatus, EmploymentType } from '../types/hr';
 import { EmployeeAvatar } from './EmployeeAvatar';
 import { StatusLabel } from './StatusLabel';
 
@@ -33,6 +33,14 @@ const DEPARTMENTS: ('All' | Department)[] = [
   'Finance',
 ];
 
+const STATUS_FILTERS: ('All' | EmployeeStatus)[] = [
+  'All',
+  'Active',
+  'On Leave',
+  'Onboarding',
+  'Offboarding',
+];
+
 export function DirectoryView({
   employees,
   onSelectEmployee,
@@ -42,6 +50,7 @@ export function DirectoryView({
 }: DirectoryViewProps) {
   const [query, setQuery] = useState('');
   const [deptFilter, setDeptFilter] = useState<'All' | Department>('All');
+  const [statusFilter, setStatusFilter] = useState<'All' | EmployeeStatus>('All');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
 
   // Add Employee form state
@@ -61,6 +70,7 @@ export function DirectoryView({
     const q = query.trim().toLowerCase();
     return employees.filter((emp) => {
       if (deptFilter !== 'All' && emp.department !== deptFilter) return false;
+      if (statusFilter !== 'All' && emp.status !== statusFilter) return false;
       if (!q) return true;
       return (
         emp.name.toLowerCase().includes(q) ||
@@ -70,7 +80,46 @@ export function DirectoryView({
         emp.location.toLowerCase().includes(q)
       );
     });
-  }, [employees, query, deptFilter]);
+  }, [employees, query, deptFilter, statusFilter]);
+
+  function handleExportCsv() {
+    const headers = [
+      'Employee Code',
+      'Name',
+      'Email',
+      'Title',
+      'Department',
+      'Type',
+      'Location',
+      'Start Date',
+      'Status',
+      'Base Salary',
+    ];
+    const rows = filtered.map((emp) =>
+      [
+        emp.employeeCode,
+        `"${emp.name}"`,
+        emp.email,
+        `"${emp.title}"`,
+        `"${emp.department}"`,
+        emp.employmentType,
+        `"${emp.location}"`,
+        emp.startDate,
+        emp.status,
+        emp.baseSalaryAnnual,
+      ].join(',')
+    );
+    const csv = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'harbor-employee-roster.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -99,24 +148,79 @@ export function DirectoryView({
 
   return (
     <div className="space-y-5">
-      {/* Toolbar: Search + Department filter + Grid/Table toggle */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="relative w-full lg:max-w-sm">
-          <Search
-            className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by name, role, ID, or location..."
-            aria-label="Search employees"
-            className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-          />
+      {/* Toolbar: Search + Department filter + Status filter + Export + Grid/Table toggle */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1">
+            <div className="relative w-full sm:max-w-xs">
+              <Search
+                className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search name, role, ID, location..."
+                aria-label="Search employees"
+                className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              />
+            </div>
+
+            <select
+              aria-label="Filter by status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'All' | EmployeeStatus)}
+              className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200"
+            >
+              {STATUS_FILTERS.map((st) => (
+                <option key={st} value={st}>
+                  {st === 'All' ? 'All Statuses' : st}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Export Roster CSV</span>
+            </button>
+
+            <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                aria-label="Table view"
+                className={`p-1.5 rounded-md transition-colors ${
+                  viewMode === 'table'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                <List className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                aria-label="Card grid view"
+                className={`p-1.5 rounded-md transition-colors ${
+                  viewMode === 'grid'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 justify-between lg:justify-end">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto max-w-full">
             {DEPARTMENTS.map((dept) => (
               <button
@@ -134,32 +238,9 @@ export function DirectoryView({
             ))}
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shrink-0">
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              aria-label="Table view"
-              className={`p-1.5 rounded-md transition-colors ${
-                viewMode === 'table'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <List className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('grid')}
-              aria-label="Card grid view"
-              className={`p-1.5 rounded-md transition-colors ${
-                viewMode === 'grid'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <LayoutGrid className="h-4 w-4" />
-            </button>
-          </div>
+          <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+            Showing {filtered.length} of {employees.length} people
+          </span>
         </div>
       </div>
 
@@ -170,7 +251,7 @@ export function DirectoryView({
             No matching employees found
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Try clearing your search query or switching department filters.
+            Try clearing your search query or switching department/status filters.
           </p>
         </div>
       ) : viewMode === 'table' ? (

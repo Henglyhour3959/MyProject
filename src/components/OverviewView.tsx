@@ -1,5 +1,6 @@
-import { ArrowRight, Check, X } from 'lucide-react';
-import type { Department, Employee, HRWorkspaceState } from '../types/hr';
+import { ArrowRight, Check, Megaphone, Plus, X } from 'lucide-react';
+import { useState } from 'react';
+import type { Announcement, Department, Employee, HRWorkspaceState } from '../types/hr';
 import { EmployeeAvatar } from './EmployeeAvatar';
 import { StatusLabel } from './StatusLabel';
 
@@ -7,7 +8,14 @@ interface OverviewViewProps {
   state: HRWorkspaceState;
   onSelectEmployee: (employee: Employee) => void;
   onReviewLeave: (id: string, decision: 'Approved' | 'Declined') => Promise<void>;
-  onNavigate: (tab: 'directory' | 'org' | 'leave' | 'payroll' | 'recruiting' | 'reviews') => void;
+  onPostAnnouncement: (payload: {
+    title: string;
+    body: string;
+    category: Announcement['category'];
+  }) => Promise<void>;
+  onNavigate: (
+    tab: 'directory' | 'org' | 'leave' | 'payroll' | 'benefits' | 'recruiting' | 'reviews'
+  ) => void;
   busyId: string | null;
 }
 
@@ -37,13 +45,22 @@ export function OverviewView({
   state,
   onSelectEmployee,
   onReviewLeave,
+  onPostAnnouncement,
   onNavigate,
   busyId,
 }: OverviewViewProps) {
+  const [showPostForm, setShowPostForm] = useState(false);
+  const [annTitle, setAnnTitle] = useState('');
+  const [annBody, setAnnBody] = useState('');
+  const [annCategory, setAnnCategory] = useState<Announcement['category']>('General');
+  const [posting, setPosting] = useState(false);
+
   const totalHeadcount = state.employees.length;
   const onboardingEmployees = state.employees.filter((e) => e.status === 'Onboarding');
   const onLeaveCount = state.employees.filter((e) => e.status === 'On Leave').length;
   const pendingLeave = state.leaveRequests.filter((r) => r.status === 'Pending');
+  const pendingTimesheets = state.timesheets.filter((t) => t.status === 'Submitted');
+  const pendingExpenses = state.expenses.filter((e) => e.status === 'Pending');
   const currentPayroll = state.payrollRuns[0];
   const openRequisitions = state.requisitions.filter((r) => r.status === 'Open').length;
   const activeCandidates = state.candidates.filter((c) => c.stage !== 'Hired').length;
@@ -54,6 +71,19 @@ export function OverviewView({
   })).sort((a, b) => b.count - a.count);
 
   const maxDeptCount = Math.max(1, ...deptCounts.map((d) => d.count));
+
+  async function handlePost(e: React.FormEvent) {
+    e.preventDefault();
+    setPosting(true);
+    try {
+      await onPostAnnouncement({ title: annTitle, body: annBody, category: annCategory });
+      setAnnTitle('');
+      setAnnBody('');
+      setShowPostForm(false);
+    } finally {
+      setPosting(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -80,13 +110,13 @@ export function OverviewView({
           onClick={() => onNavigate('leave')}
           className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
         >
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Pending Time Off</div>
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Time & Attendance Queue</div>
           <div className="mt-2 flex items-baseline justify-between gap-2">
             <span className="text-3xl font-display font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-              {pendingLeave.length}
+              {pendingLeave.length + pendingTimesheets.length}
             </span>
             <span className="text-xs text-amber-700 dark:text-amber-400 tabular-nums">
-              {pendingLeave.reduce((acc, r) => acc + r.hours, 0)} hrs awaiting review
+              {pendingLeave.length} leave · {pendingTimesheets.length} timesheets
             </span>
           </div>
         </button>
@@ -96,13 +126,13 @@ export function OverviewView({
           onClick={() => onNavigate('payroll')}
           className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
         >
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Next Payroll Run</div>
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Next Payroll & Expenses</div>
           <div className="mt-2 flex items-baseline justify-between gap-2">
             <span className="text-3xl font-display font-bold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
               {currentPayroll ? formatMoney(currentPayroll.totalNet) : '$0'}
             </span>
             <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {currentPayroll ? currentPayroll.payDate : 'No active cycle'}
+              {pendingExpenses.length} expense claims due
             </span>
           </div>
         </button>
@@ -124,10 +154,11 @@ export function OverviewView({
         </button>
       </section>
 
-      {/* Main 2-column grid: Pending Approvals + Department Distribution */}
+      {/* Main 2-column grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left 7 columns: Pending Leave Queue & Onboarding Tracker */}
+        {/* Left 7 columns */}
         <div className="lg:col-span-7 space-y-6">
+          {/* Leave Approval Queue */}
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
               <div>
@@ -143,7 +174,7 @@ export function OverviewView({
                 onClick={() => onNavigate('leave')}
                 className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
               >
-                <span>View all requests</span>
+                <span>Time & Attendance</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
@@ -221,6 +252,88 @@ export function OverviewView({
             )}
           </section>
 
+          {/* Company Announcements */}
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2">
+                <Megaphone className="h-4 w-4 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                <h2 className="text-base font-display font-semibold text-slate-900 dark:text-slate-100">
+                  Company Announcements
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPostForm((prev) => !prev)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{showPostForm ? 'Cancel' : 'Post Notice'}</span>
+              </button>
+            </div>
+
+            {showPostForm && (
+              <form onSubmit={handlePost} className="p-5 border-b border-slate-200 dark:border-slate-800 space-y-3 bg-slate-50/70 dark:bg-slate-950/40">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    required
+                    value={annTitle}
+                    onChange={(e) => setAnnTitle(e.target.value)}
+                    placeholder="Announcement headline..."
+                    className="sm:col-span-2 px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                  />
+                  <select
+                    value={annCategory}
+                    onChange={(e) => setAnnCategory(e.target.value as Announcement['category'])}
+                    className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="General">General</option>
+                    <option value="Policy">Policy</option>
+                    <option value="Payroll">Payroll</option>
+                    <option value="Milestone">Milestone</option>
+                  </select>
+                </div>
+                <textarea
+                  rows={2}
+                  required
+                  value={annBody}
+                  onChange={(e) => setAnnBody(e.target.value)}
+                  placeholder="Write update for all Northwind Systems employees..."
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={posting}
+                    className="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50"
+                  >
+                    {posting ? 'Publishing...' : 'Publish Announcement'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+              {state.announcements.slice(0, 4).map((ann) => (
+                <li key={ann.id} className="px-5 py-4">
+                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <span className="font-medium text-blue-700 dark:text-blue-400">{ann.category}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{ann.author}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums">{formatShortTime(ann.postedAt)}</span>
+                  </div>
+                  <h3 className="mt-1 text-sm font-display font-semibold text-slate-900 dark:text-slate-100">
+                    {ann.title}
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {ann.body}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+
           {/* Onboarding Progress */}
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
@@ -296,8 +409,9 @@ export function OverviewView({
           </section>
         </div>
 
-        {/* Right 5 columns: Department Breakdown + Recent Activity */}
+        {/* Right 5 columns */}
         <div className="lg:col-span-5 space-y-6">
+          {/* Department Breakdown */}
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
             <h2 className="text-base font-display font-semibold text-slate-900 dark:text-slate-100">
               Headcount by Department
@@ -326,13 +440,43 @@ export function OverviewView({
             </div>
           </section>
 
+          {/* Upcoming Company Holidays */}
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <h2 className="text-base font-display font-semibold text-slate-900 dark:text-slate-100">
+                Upcoming Holidays
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('leave')}
+                className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline"
+              >
+                Manage
+              </button>
+            </div>
+            <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+              {state.holidays.slice(0, 4).map((hol) => (
+                <li key={hol.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-medium text-slate-900 dark:text-slate-100">{hol.name}</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">{hol.region}</div>
+                  </div>
+                  <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                    {hol.date}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {/* Recent Activity */}
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
               <h2 className="text-base font-display font-semibold text-slate-900 dark:text-slate-100">
                 Recent People Operations Log
               </h2>
             </div>
-            <ul className="divide-y divide-slate-200 dark:divide-slate-800 max-h-80 overflow-y-auto">
+            <ul className="divide-y divide-slate-200 dark:divide-slate-800 max-h-72 overflow-y-auto">
               {state.activities.slice(0, 8).map((act) => (
                 <li key={act.id} className="px-5 py-3.5">
                   <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">

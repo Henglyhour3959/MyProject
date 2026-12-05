@@ -1,12 +1,14 @@
-import { CheckSquare, Square, X } from 'lucide-react';
+import { CheckSquare, Laptop, ShieldCheck, Square, X } from 'lucide-react';
 import { useState } from 'react';
-import type { Department, Employee, EmployeeStatus } from '../types/hr';
+import type { BenefitPlan, Department, Employee, EmployeeStatus, HardwareAsset } from '../types/hr';
 import { EmployeeAvatar } from './EmployeeAvatar';
 import { StatusLabel } from './StatusLabel';
 
 interface EmployeeDrawerProps {
   employee: Employee | null;
   allEmployees: Employee[];
+  benefitPlans: BenefitPlan[];
+  assets: HardwareAsset[];
   onClose: () => void;
   onUpdate: (
     id: string,
@@ -28,6 +30,8 @@ const STATUSES: EmployeeStatus[] = ['Active', 'On Leave', 'Onboarding', 'Offboar
 export function EmployeeDrawer({
   employee,
   allEmployees,
+  benefitPlans,
+  assets,
   onClose,
   onUpdate,
 }: EmployeeDrawerProps) {
@@ -46,6 +50,10 @@ export function EmployeeDrawer({
     ? allEmployees.find((e) => e.id === employee.managerId)
     : null;
   const directReports = allEmployees.filter((e) => e.managerId === employee.id);
+  const assignedAssets = assets.filter((a) => a.assignedToId === employee.id);
+  const enrolledBenefits = benefitPlans.filter((b) =>
+    b.enrolledEmployeeIds.includes(employee.id)
+  );
 
   function startEdit() {
     if (!employee) return;
@@ -281,7 +289,7 @@ export function EmployeeDrawer({
 
           {/* Compensation & Balances */}
           <section className="space-y-3">
-            <h3 className="text-xs font-display font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <h3 className="text-xs font-display font-semibold text-slate-500 dark:text-slate-400">
               Compensation & Leave Balances
             </h3>
             <div className="grid grid-cols-3 gap-3">
@@ -306,9 +314,59 @@ export function EmployeeDrawer({
             </div>
           </section>
 
-          {/* Onboarding & Provisioning Checklist */}
+          {/* Enrolled Benefits */}
           <section className="space-y-2.5">
-            <h3 className="text-xs font-display font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <h3 className="text-xs font-display font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Enrolled Benefit Plans ({enrolledBenefits.length})</span>
+            </h3>
+            {enrolledBenefits.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">No benefit elections recorded.</p>
+            ) : (
+              <ul className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl">
+                {enrolledBenefits.map((plan) => (
+                  <li key={plan.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div>
+                      <div className="font-medium text-slate-800 dark:text-slate-200">{plan.name}</div>
+                      <div className="text-slate-500 dark:text-slate-400">{plan.category} · {plan.carrier}</div>
+                    </div>
+                    <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                      ${plan.employeeCostMonthly}/mo
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {/* Assigned IT Assets */}
+          <section className="space-y-2.5">
+            <h3 className="text-xs font-display font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <Laptop className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Assigned Equipment ({assignedAssets.length})</span>
+            </h3>
+            {assignedAssets.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">No hardware assets currently assigned.</p>
+            ) : (
+              <ul className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl">
+                {assignedAssets.map((asset) => (
+                  <li key={asset.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div>
+                      <div className="font-medium text-slate-800 dark:text-slate-200">{asset.name}</div>
+                      <div className="font-mono text-slate-500 dark:text-slate-400">
+                        {asset.assetTag} · S/N {asset.serialNumber}
+                      </div>
+                    </div>
+                    <span className="text-slate-500 dark:text-slate-400">{asset.condition}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {/* Onboarding Checklist */}
+          <section className="space-y-2.5">
+            <h3 className="text-xs font-display font-semibold text-slate-500 dark:text-slate-400">
               Onboarding & Compliance Checklist
             </h3>
             <ul className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl">
@@ -338,7 +396,7 @@ export function EmployeeDrawer({
 
           {/* Emergency Contact */}
           <section className="space-y-1.5 border-t border-slate-200 dark:border-slate-800 pt-4">
-            <h3 className="text-xs font-display font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <h3 className="text-xs font-display font-semibold text-slate-500 dark:text-slate-400">
               Emergency Contact
             </h3>
             <p className="text-xs text-slate-700 dark:text-slate-300">
